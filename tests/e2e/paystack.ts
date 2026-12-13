@@ -149,15 +149,18 @@ export function connectPaystackSandbox(): () => void {
  * could not reach a local site.
  */
 export async function payOnPaystackCheckout(page: Page, method: 'card' | 'mobile money'): Promise<void> {
-    const site = new URL(page.url()).origin;
-
     await page.waitForURL(/checkout\.paystack\.com/, {timeout: 60_000});
 
     /*
      * The page Paystack sends the donor back to can keep loading for a long time, so arriving is
-     * enough; the receipt is waited for on its own.
+     * enough; the receipt is waited for on its own. The callers submit before calling this, so the
+     * page may already be on Paystack and its URL says nothing about the site. Leaving Paystack is the
+     * way back.
      */
-    const returned = page.waitForURL((url) => url.origin === site, {timeout: 90_000, waitUntil: 'commit'});
+    const returned = page.waitForURL((url) => !/paystack\.com?$/.test(url.hostname), {
+        timeout: 90_000,
+        waitUntil: 'commit',
+    });
 
     if (method === 'card') {
         // A subscription can only be paid by card, so its checkout hides the payment method menu.
@@ -199,11 +202,13 @@ export function newDonor(): Donor {
 
 /**
  * Picks Paystack on a v2 form and fills the donor's details. Picking a gateway reloads every field
- * below the amount, so it comes first.
+ * below the amount, so it comes first. A gateway that is already the selected one is not reloaded,
+ * so nothing is waited for then.
  */
 export async function choosePaystackOnLegacyForm(page: Page, donor: Donor): Promise<void> {
     const gateway = page.locator(`#give-gateway-option-${PAYSTACK}`);
-    if (await gateway.isVisible()) {
+    const selected = await page.locator(`input[name="payment-mode"][value="${PAYSTACK}"]`).isChecked();
+    if (!selected && (await gateway.isVisible())) {
         const reloaded = page.waitForResponse((response) => response.url().includes(`payment-mode=${PAYSTACK}`));
         await gateway.click();
         await reloaded;

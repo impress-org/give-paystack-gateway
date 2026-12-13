@@ -35,8 +35,13 @@ test.skip(!hasPaystackSandbox, SANDBOX_MISSING);
 test.use({
     // The donor is the public, not the admin the suite logs in as.
     storageState: {cookies: [], origins: []},
-    // No key reaches the browser, but nothing from a run with a real account goes into an artifact.
+    /*
+     * No key reaches the browser, but Paystack's checkout shows the account's business name, and
+     * nothing from a run with a real account goes into an artifact: no trace, screenshot or video.
+     */
     trace: 'off',
+    screenshot: 'off',
+    video: 'off',
 });
 
 // A round trip to Paystack's checkout and back, and a plan created on Paystack for a subscription.
