@@ -32,7 +32,7 @@ export const CURRENCY = 'GHS';
 const BACKUP_OPTION = 'givewp_e2e_paystack_backup';
 
 /*
- * The GiveWP settings usePaystackKeys() changes, and the time of the last webhook, which the listener
+ * The Give settings usePaystackKeys() changes, and the time of the last webhook, which the listener
  * stamps on every event the webhook tests deliver and the settings screen shows.
  */
 const SETTINGS = [

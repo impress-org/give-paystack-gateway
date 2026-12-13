@@ -1,7 +1,7 @@
 name: E2E Tests
 
-# GiveWP's browser tests with this add-on active, built from this branch into the zip customers
-# install, against GiveWP's latest release and GiveWP develop.
+# Give's browser tests with this add-on active, built from this branch into the zip customers
+# install, against Give's latest release and its develop branch.
 
 on:
     push:
@@ -10,7 +10,7 @@ on:
     workflow_dispatch:
         inputs:
             givewp_branch:
-                description: GiveWP branch or tag to test against, e.g. release/4.22.0
+                description: Give branch or tag to test against, e.g. release/4.22.0
                 type: string
                 default: ''
 
@@ -22,5 +22,5 @@ jobs:
             contents: read
         with:
             addon_slug: give-paystack-gateway
-            # Point back at develop once GiveWP's e2e-utils package is merged.
+            # Point back at develop once Give's e2e-utils package is merged.
             givewp_branch: ${{ inputs.givewp_branch || 'feature/e2e-utils-package' }}
