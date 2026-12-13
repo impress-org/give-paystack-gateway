@@ -134,7 +134,7 @@ test.describe('Paystack webhooks', () => {
 
         wp(
             'eval',
-            `foreach (as_get_scheduled_actions(['group' => 'givewp-payment-gateway-${PAYSTACK}', 'status' => ActionScheduler_Store::STATUS_PENDING, 'per_page' => -1], 'ids') as $id) {
+            `foreach (as_get_scheduled_actions(['group' => 'givewp-payment-gateway-${PAYSTACK}', 'status' => ActionScheduler_Store::STATUS_PENDING, 'date' => gmdate('Y-m-d H:i:s'), 'per_page' => -1], 'ids') as $id) {
                 ActionScheduler::runner()->process_action($id, 'WP CLI');
             }`
         );
