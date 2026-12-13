@@ -112,7 +112,10 @@ test.describe('Paystack webhooks', () => {
      * signed the way Paystack signs it: an HMAC-SHA512 of the body with the secret key.
      *
      * The listener queues what the event changes as a background action, which wp-env's loopback
-     * requests cannot start, so the queued action is run over WP-CLI as WP-Cron would.
+     * requests cannot start, so the queued actions are run over WP-CLI as WP-Cron would. They are
+     * looked up and run one by one rather than with `wp action-scheduler run --group`, which fails
+     * while a new site's Action Scheduler has not finished moving to its own tables, and whenever
+     * nothing has been queued in the group yet, as after an event the listener refused.
      */
     async function deliverEvent(request: APIRequestContext, event: object, secretKey = SECRET_KEY) {
         const listener = new URL(
@@ -129,7 +132,12 @@ test.describe('Paystack webhooks', () => {
             failOnStatusCode: false,
         });
 
-        wp('action-scheduler', 'run', `--group=givewp-payment-gateway-${PAYSTACK}`, '--force');
+        wp(
+            'eval',
+            `foreach (as_get_scheduled_actions(['group' => 'givewp-payment-gateway-${PAYSTACK}', 'status' => ActionScheduler_Store::STATUS_PENDING, 'per_page' => -1], 'ids') as $id) {
+                ActionScheduler::runner()->process_action($id, 'WP CLI');
+            }`
+        );
 
         return response;
     }
@@ -163,9 +171,15 @@ test.describe('Paystack webhooks', () => {
         );
 
         expect(response.ok()).toBe(false);
+        expect(await response.text()).toContain('Unauthorized request');
         expect(donationStatus(id)).toBe('processing');
     });
 
+    /*
+     * Checked against a real test payment whose donor never came back: Paystack's charge.success
+     * carries the reference the add-on saved as `data.reference`, but the listener looks the
+     * donation up by `data.id`, the transaction id, which only the return route saves.
+     */
     test('completes the donation of a donor who never came back from Paystack', async ({request}) => {
         test.fixme(
             true,

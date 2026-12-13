@@ -1,7 +1,7 @@
-import {execFileSync} from 'child_process';
 import type {Page} from '@playwright/test';
 import {expect} from '@wordpress/e2e-test-utils-playwright';
-import {wp} from '@givewp/e2e-utils/wp-cli';
+import {fillLegacyDonorDetails} from '@givewp/e2e-utils/donation-form';
+import {wp, wpEvalStdin} from '@givewp/e2e-utils/wp-cli';
 
 /**
  * Pays through Paystack's test mode with the Paystack add-on, on v3 forms and on the Legacy v2
@@ -31,8 +31,19 @@ export const CURRENCY = 'GHS';
 // The site option holding the settings usePaystackKeys() replaced, until the restore puts them back.
 const BACKUP_OPTION = 'givewp_e2e_paystack_backup';
 
-// The GiveWP settings usePaystackKeys() changes.
-const SETTINGS = ['paystack_test_public_key', 'paystack_test_secret_key', 'gateways', 'gateways_v3', 'test_mode', 'currency'];
+/*
+ * The GiveWP settings usePaystackKeys() changes, and the time of the last webhook, which the listener
+ * stamps on every event the webhook tests deliver and the settings screen shows.
+ */
+const SETTINGS = [
+    'paystack_test_public_key',
+    'paystack_test_secret_key',
+    'gateways',
+    'gateways_v3',
+    'test_mode',
+    'currency',
+    'givewp_paystack_last_webhook_received_timestamp',
+];
 
 export type Donor = {firstName: string; lastName: string; email: string};
 
@@ -63,28 +74,6 @@ function sandboxAccount(): {publicKey: string; secretKey: string} {
 // A PHP single-quoted string literal, in which only the backslash and the quote need escaping.
 function phpString(value: string): string {
     return `'${value.replace(/[\\']/g, '\\$&')}'`;
-}
-
-/**
- * Runs PHP with `wp eval-file -`, which reads it from STDIN, so code that carries a secret never
- * shows in an argument, the process list or wp-env's "Starting 'wp ...'" line. Output is captured,
- * and an error has every one of `secrets` blanked out, so a PHP failure cannot print one.
- */
-function wpEvalStdin(php: string, secrets: string[] = []): void {
-    const config = process.env.WP_ENV_CONFIG ? ['--config', process.env.WP_ENV_CONFIG] : [];
-
-    try {
-        execFileSync('npx', ['wp-env', ...config, 'run', 'cli', 'wp', 'eval-file', '-'], {
-            encoding: 'utf8',
-            input: php,
-            stdio: 'pipe',
-        });
-    } catch (error: any) {
-        const output = `${error.stdout ?? ''}\n${error.stderr ?? ''}`;
-        const redacted = secrets.filter(Boolean).reduce((text, secret) => text.split(secret).join('[redacted]'), output);
-
-        throw new Error(`wp eval-file - failed:\n${redacted.trim()}`);
-    }
 }
 
 /**
@@ -153,39 +142,59 @@ export function connectPaystackSandbox(): () => void {
  * Pays on Paystack's hosted checkout, where the gateway sends the donor's whole window, and waits for
  * Paystack to send them back to the site.
  *
- * Test mode lists Paystack's public test cards to pick from, and simulates mobile money with a
- * confirm-and-complete pair of buttons, so no card number is typed. The steps are the ones Ghost
- * Inspector took on the same pages. Coming back runs the add-on's return route, which verifies the
- * transaction with Paystack's verify endpoint and sets the donation's status from its answer: that
- * is what completes the donation here, not a webhook, which could not reach a local site.
+ * Test mode lists Paystack's public test cards to pick from, and simulates mobile money with a test
+ * number and provider already filled in, so no card or phone number is typed. Coming back runs the
+ * add-on's return route, which verifies the transaction with Paystack's verify endpoint and sets the
+ * donation's status from its answer: that is what completes the donation here, not a webhook, which
+ * could not reach a local site.
  */
 export async function payOnPaystackCheckout(page: Page, method: 'card' | 'mobile money'): Promise<void> {
     const site = new URL(page.url()).origin;
 
     await page.waitForURL(/checkout\.paystack\.com/, {timeout: 60_000});
 
+    /*
+     * The page Paystack sends the donor back to can keep loading for a long time, so arriving is
+     * enough; the receipt is waited for on its own.
+     */
+    const returned = page.waitForURL((url) => url.origin === site, {timeout: 90_000, waitUntil: 'commit'});
+
     if (method === 'card') {
+        // A subscription can only be paid by card, so its checkout hides the payment method menu.
+        await page.getByTestId('transaction-amount').waitFor();
+        const cardNav = page.getByTestId('nav-item-card');
+        if (await cardNav.isVisible()) {
+            await cardNav.click();
+        }
         // The first test card is the one that succeeds.
-        await page.locator('div.card:nth-of-type(1) > .card__details').click();
-        await page.locator('[data-testid="testCardsPaymentButton"]').click();
+        await page.getByTestId('testCard-0').click();
+        await page.getByTestId('testCardsPaymentButton').click();
     } else {
-        await page.locator('[data-testid="mobile_money-nav"]').click();
-        await page.locator('[data-testid="mobileMoneyConfirmButton"]').click();
-        await page.locator('[data-testid="mobile_money_complete"]').click();
+        await page.getByTestId('nav-item-mobile_money').click();
+        await page.getByTestId('mobileMoneyConfirmButton').click();
+
+        /*
+         * Test mode settles the payment by itself after a few seconds and sends the donor back,
+         * which can happen before or while the "I've completed the payment" button is clicked. So
+         * the click races the return, and a click cut short by it falls back to waiting for it.
+         */
+        const clicked = page.getByTestId('mobile_money_complete').click({timeout: 30_000});
+        await Promise.race([returned, clicked.catch(() => returned)]);
     }
 
-    await page.waitForURL((url) => url.origin === site, {timeout: 60_000});
+    await returned;
 }
 
 /**
  * A donor no earlier run has used. The v2 forms refuse digits in a name, so the last name is made
- * unique with letters.
+ * unique with letters. Paystack refuses an email on the reserved .test domain, so the address is on
+ * example.com, as Ghost Inspector's were.
  */
 export function newDonor(): Donor {
     const id = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const letters = id.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)]);
 
-    return {firstName: 'Paystack', lastName: `Donor ${letters}`, email: `paystack-${id}@example.test`};
+    return {firstName: 'Paystack', lastName: `Donor ${letters}`, email: `paystack-${id}@example.com`};
 }
 
 /**
@@ -201,9 +210,7 @@ export async function choosePaystackOnLegacyForm(page: Page, donor: Donor): Prom
     }
     await expect(page.locator('input[name="give-gateway"]')).toHaveValue(PAYSTACK);
 
-    await page.locator('#give-first').fill(donor.firstName);
-    await page.locator('#give-last').fill(donor.lastName);
-    await page.locator('#give-email').fill(donor.email);
+    await fillLegacyDonorDetails(page, donor);
 }
 
 export type DonationRecord = {id: number; status: string; gatewayId: string; currency: string; subscriptionId: number};

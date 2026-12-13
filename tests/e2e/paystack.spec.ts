@@ -84,7 +84,10 @@ async function donateOnV3Form(page: Page, formId: number, method: 'card' | 'mobi
 
     await form.getByRole('button', {name: 'Donate now'}).click();
 
-    const email = await fillDonorDetails(form);
+    await fillDonorDetails(form);
+    // The default donor's address is on .test, which Paystack refuses.
+    const {email} = newDonor();
+    await form.getByLabel('Email Address').fill(email);
     await form.getByRole('button', {name: 'Continue'}).click();
 
     await form.locator(`input[type="radio"][value="${PAYSTACK}"]`).check();
@@ -213,7 +216,12 @@ test.describe('Paystack on v3 forms', () => {
             // The menu beside Save changes is an unlabelled button of dots.
             await save.locator('xpath=following-sibling::button').click();
             await admin.getByRole('link', {name: 'Refund'}).click();
-            await admin.getByRole('button', {name: 'Refund Donation'}).click();
+            // The details screen opens the refund dialog twice, one over the other; the top one takes the click.
+            await admin
+                .getByRole('dialog', {name: 'Refund Donation'})
+                .last()
+                .getByRole('button', {name: 'Refund Donation'})
+                .click();
 
             await expect(admin.getByText('Refund completed successfully')).toBeVisible({timeout: 30_000});
         } finally {
