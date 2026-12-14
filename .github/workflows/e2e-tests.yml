@@ -16,11 +16,11 @@ on:
 
 jobs:
     e2e:
-        # Pinned to the shared workflow's branch until it is merged; switch this to @master then.
-        uses: impress-org/givewp-github-actions/.github/workflows/addon-e2e-tests.yml@feature/addon-e2e-tests
+        # The E2E workflow every add-on shares.
+        uses: impress-org/givewp-github-actions/.github/workflows/addon-e2e-tests.yml@master
         permissions:
             contents: read
         with:
             addon_slug: give-paystack-gateway
-            # Point back at develop once Give's e2e-utils package is merged.
-            givewp_branch: ${{ inputs.givewp_branch || 'feature/e2e-utils-package' }}
+            # Give's E2E helpers are on develop until a release ships them.
+            givewp_branch: ${{ inputs.givewp_branch || 'develop' }}

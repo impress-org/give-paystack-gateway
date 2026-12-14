@@ -7,17 +7,17 @@ import {wp, wpEvalStdin} from '@givewp/e2e-utils/wp-cli';
  * Pays through Paystack's test mode with the Paystack add-on, on v3 forms and on the Legacy v2
  * template.
  *
- * The account comes from `PAYSTACK_PUBLIC_KEY` and `PAYSTACK_SECRET_KEY`: GitHub environment secrets
- * in CI, 1Password or a local env file otherwise. They never go on a command line, into a log line, a
- * file or a screen a test records. The site gets them over WP-CLI's STDIN, and nothing here opens the
- * Paystack settings screen.
+ * The account comes from `GIVE_E2E_PAYSTACK_PUBLIC_KEY` and `GIVE_E2E_PAYSTACK_SECRET_KEY`: GitHub
+ * environment secrets in CI, 1Password or a local env file otherwise. They never go on a command
+ * line, into a log line, a file or a screen a test records. The site gets them over WP-CLI's STDIN,
+ * and nothing here opens the Paystack settings screen.
  */
 
 export const PAYSTACK = 'paystack';
 
-export const SANDBOX_MISSING = 'Paystack test credentials are not set (PAYSTACK_PUBLIC_KEY, PAYSTACK_SECRET_KEY)';
+export const SANDBOX_MISSING = 'Paystack test credentials are not set (GIVE_E2E_PAYSTACK_PUBLIC_KEY, GIVE_E2E_PAYSTACK_SECRET_KEY)';
 
-export const hasPaystackSandbox = Boolean(process.env.PAYSTACK_PUBLIC_KEY && process.env.PAYSTACK_SECRET_KEY);
+export const hasPaystackSandbox = Boolean(process.env.GIVE_E2E_PAYSTACK_PUBLIC_KEY && process.env.GIVE_E2E_PAYSTACK_SECRET_KEY);
 
 export const RECURRING_MISSING = 'The Recurring add-on is not active';
 
@@ -52,12 +52,12 @@ export type Donor = {firstName: string; lastName: string; email: string};
  * but test-mode keys, so a live account can never be used by mistake.
  */
 function sandboxAccount(): {publicKey: string; secretKey: string} {
-    const publicKey = process.env.PAYSTACK_PUBLIC_KEY ?? '';
-    const secretKey = process.env.PAYSTACK_SECRET_KEY ?? '';
+    const publicKey = process.env.GIVE_E2E_PAYSTACK_PUBLIC_KEY ?? '';
+    const secretKey = process.env.GIVE_E2E_PAYSTACK_SECRET_KEY ?? '';
 
     for (const [name, value, prefix] of [
-        ['PAYSTACK_PUBLIC_KEY', publicKey, 'pk_test_'],
-        ['PAYSTACK_SECRET_KEY', secretKey, 'sk_test_'],
+        ['GIVE_E2E_PAYSTACK_PUBLIC_KEY', publicKey, 'pk_test_'],
+        ['GIVE_E2E_PAYSTACK_SECRET_KEY', secretKey, 'sk_test_'],
     ] as const) {
         if (!value) {
             throw new Error(`${name} is not set.`);
