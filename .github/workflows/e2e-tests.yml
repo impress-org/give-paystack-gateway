@@ -1,0 +1,26 @@
+name: E2E Tests
+
+# Give's browser tests with this add-on active, built from this branch into the zip customers
+# install, against Give's latest release and its develop branch.
+
+on:
+    push:
+        branches: [master, develop, 'release/**']
+    pull_request:
+    workflow_dispatch:
+        inputs:
+            givewp_branch:
+                description: Give branch or tag to test against, e.g. release/4.22.0
+                type: string
+                default: ''
+
+jobs:
+    e2e:
+        # The E2E workflow every add-on shares.
+        uses: impress-org/givewp-github-actions/.github/workflows/addon-e2e-tests.yml@master
+        permissions:
+            contents: read
+        with:
+            addon_slug: give-paystack-gateway
+            # Give's E2E helpers are on develop until a release ships them.
+            givewp_branch: ${{ inputs.givewp_branch || 'develop' }}
