@@ -38,28 +38,40 @@ test.describe('Paystack on donation forms', () => {
     test('offers Paystack on a v3 form with its explanation for the donor', async ({page, requestUtils}) => {
         const {formId} = await createCampaignWithForm(requestUtils);
 
-        await page.goto(`/?post_type=give_forms&p=${formId}`);
+        await test.step('Open the form', async () => {
+            await page.goto(`/?post_type=give_forms&p=${formId}`);
+        });
 
         const form = donationForm(page);
         await waitForForm(form);
 
-        await form.getByRole('button', {name: 'Donate now'}).click();
-        await fillDonorDetails(form);
-        await form.getByRole('button', {name: 'Continue'}).click();
+        await test.step('Fill in the form and choose Paystack', async () => {
+            await form.getByRole('button', {name: 'Donate now'}).click();
+            await fillDonorDetails(form);
+            await form.getByRole('button', {name: 'Continue'}).click();
 
-        await form.locator(`input[type="radio"][value="${PAYSTACK}"]`).check();
-        await expect(form.getByText(EXPLANATION)).toBeVisible();
-        await expect(form.getByRole('button', {name: 'Donate now'})).toBeEnabled();
+            await form.locator(`input[type="radio"][value="${PAYSTACK}"]`).check();
+        });
+
+        await test.step('Paystack shows its explanation and the donor can donate', async () => {
+            await expect(form.getByText(EXPLANATION)).toBeVisible();
+            await expect(form.getByRole('button', {name: 'Donate now'})).toBeEnabled();
+        });
     });
 
     test('offers Paystack on a v2 form with its explanation for the donor', async ({page}) => {
         const {formId} = createLegacyForm({template: 'legacy'});
 
-        await page.goto(`/?post_type=give_forms&p=${formId}`);
+        await test.step('Open the form', async () => {
+            await page.goto(`/?post_type=give_forms&p=${formId}`);
+        });
+
         await choosePaystackOnLegacyForm(page, newDonor());
 
-        await expect(page.getByText(EXPLANATION)).toBeVisible();
-        await expect(page.locator('#give-purchase-button')).toBeEnabled();
+        await test.step('Paystack shows its explanation and the donor can donate', async () => {
+            await expect(page.getByText(EXPLANATION)).toBeVisible();
+            await expect(page.locator('#give-purchase-button')).toBeEnabled();
+        });
     });
 });
 
@@ -147,32 +159,47 @@ test.describe('Paystack webhooks', () => {
      * return route leaves the donation processing and Paystack's charge.success completes it later.
      */
     test('completes a processing donation when Paystack sends a signed charge.success', async ({request}) => {
-        const transactionId = `${Date.now()}`;
-        const {id, reference} = createPaystackDonation('processing', transactionId);
+        const {transactionId, id, reference} = await test.step('Record a processing Paystack donation', async () => {
+            const transactionId = `${Date.now()}`;
 
-        const response = await deliverEvent(request, {
-            event: 'charge.success',
-            data: {id: Number(transactionId), reference, status: 'success', amount: 1000, currency: 'GHS'},
+            return {transactionId, ...createPaystackDonation('processing', transactionId)};
         });
 
-        expect(response.status()).toBe(200);
-        // A completed donation is stored with the status "publish".
-        expect(donationStatus(id)).toBe('publish');
+        await test.step('Paystack sends a signed charge.success event', async () => {
+            const response = await deliverEvent(request, {
+                event: 'charge.success',
+                data: {id: Number(transactionId), reference, status: 'success', amount: 1000, currency: 'GHS'},
+            });
+
+            expect(response.status()).toBe(200);
+        });
+
+        await test.step('The donation is completed', async () => {
+            // A completed donation is stored with the status "publish".
+            expect(donationStatus(id)).toBe('publish');
+        });
     });
 
     test('refuses an event that is not signed with the site’s secret key', async ({request}) => {
-        const transactionId = `${Date.now()}`;
-        const {id, reference} = createPaystackDonation('processing', transactionId);
+        const {transactionId, id, reference} = await test.step('Record a processing Paystack donation', async () => {
+            const transactionId = `${Date.now()}`;
 
-        const response = await deliverEvent(
-            request,
-            {event: 'charge.success', data: {id: Number(transactionId), reference, status: 'success'}},
-            `sk_test_e2e_other_${randomBytes(12).toString('hex')}`
-        );
+            return {transactionId, ...createPaystackDonation('processing', transactionId)};
+        });
 
-        expect(response.ok()).toBe(false);
-        expect(await response.text()).toContain('Unauthorized request');
-        expect(donationStatus(id)).toBe('processing');
+        const response = await test.step('Send a charge.success event signed with another key', async () => {
+            return deliverEvent(
+                request,
+                {event: 'charge.success', data: {id: Number(transactionId), reference, status: 'success'}},
+                `sk_test_e2e_other_${randomBytes(12).toString('hex')}`
+            );
+        });
+
+        await test.step('The event is refused and the donation stays processing', async () => {
+            expect(response.ok()).toBe(false);
+            expect(await response.text()).toContain('Unauthorized request');
+            expect(donationStatus(id)).toBe('processing');
+        });
     });
 
     /*
@@ -186,13 +213,19 @@ test.describe('Paystack webhooks', () => {
             'The listener finds the donation by Paystack transaction id, which is saved only when the donor returns, so this donation stays pending'
         );
 
-        const {id, reference} = createPaystackDonation('pending');
-
-        await deliverEvent(request, {
-            event: 'charge.success',
-            data: {id: Date.now(), reference, status: 'success', amount: 1000, currency: 'GHS'},
+        const {id, reference} = await test.step('Record a pending Paystack donation', async () => {
+            return createPaystackDonation('pending');
         });
 
-        expect(donationStatus(id)).toBe('publish');
+        await test.step('Paystack sends a signed charge.success event', async () => {
+            await deliverEvent(request, {
+                event: 'charge.success',
+                data: {id: Date.now(), reference, status: 'success', amount: 1000, currency: 'GHS'},
+            });
+        });
+
+        await test.step('The donation is completed', async () => {
+            expect(donationStatus(id)).toBe('publish');
+        });
     });
 });

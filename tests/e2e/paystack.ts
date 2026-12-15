@@ -1,5 +1,5 @@
 import type {Page} from '@playwright/test';
-import {expect} from '@wordpress/e2e-test-utils-playwright';
+import {expect, test} from '@wordpress/e2e-test-utils-playwright';
 import {fillLegacyDonorDetails} from '@givewp/e2e-utils/donation-form';
 import {wp, wpEvalStdin} from '@givewp/e2e-utils/wp-cli';
 
@@ -149,43 +149,47 @@ export function connectPaystackSandbox(): () => void {
  * could not reach a local site.
  */
 export async function payOnPaystackCheckout(page: Page, method: 'card' | 'mobile money'): Promise<void> {
-    await page.waitForURL(/checkout\.paystack\.com/, {timeout: 60_000});
+    const step = method === 'card' ? 'Pay with a Paystack test card' : 'Pay with Paystack test mobile money';
 
-    /*
-     * The page Paystack sends the donor back to can keep loading for a long time, so arriving is
-     * enough; the receipt is waited for on its own. The callers submit before calling this, so the
-     * page may already be on Paystack and its URL says nothing about the site. Leaving Paystack is the
-     * way back.
-     */
-    const returned = page.waitForURL((url) => !/paystack\.com?$/.test(url.hostname), {
-        timeout: 90_000,
-        waitUntil: 'commit',
-    });
-
-    if (method === 'card') {
-        // A subscription can only be paid by card, so its checkout hides the payment method menu.
-        await page.getByTestId('transaction-amount').waitFor();
-        const cardNav = page.getByTestId('nav-item-card');
-        if (await cardNav.isVisible()) {
-            await cardNav.click();
-        }
-        // The first test card is the one that succeeds.
-        await page.getByTestId('testCard-0').click();
-        await page.getByTestId('testCardsPaymentButton').click();
-    } else {
-        await page.getByTestId('nav-item-mobile_money').click();
-        await page.getByTestId('mobileMoneyConfirmButton').click();
+    return test.step(step, async () => {
+        await page.waitForURL(/checkout\.paystack\.com/, {timeout: 60_000});
 
         /*
-         * Test mode settles the payment by itself after a few seconds and sends the donor back,
-         * which can happen before or while the "I've completed the payment" button is clicked. So
-         * the click races the return, and a click cut short by it falls back to waiting for it.
+         * The page Paystack sends the donor back to can keep loading for a long time, so arriving is
+         * enough; the receipt is waited for on its own. The callers submit before calling this, so the
+         * page may already be on Paystack and its URL says nothing about the site. Leaving Paystack is the
+         * way back.
          */
-        const clicked = page.getByTestId('mobile_money_complete').click({timeout: 30_000});
-        await Promise.race([returned, clicked.catch(() => returned)]);
-    }
+        const returned = page.waitForURL((url) => !/paystack\.com?$/.test(url.hostname), {
+            timeout: 90_000,
+            waitUntil: 'commit',
+        });
 
-    await returned;
+        if (method === 'card') {
+            // A subscription can only be paid by card, so its checkout hides the payment method menu.
+            await page.getByTestId('transaction-amount').waitFor();
+            const cardNav = page.getByTestId('nav-item-card');
+            if (await cardNav.isVisible()) {
+                await cardNav.click();
+            }
+            // The first test card is the one that succeeds.
+            await page.getByTestId('testCard-0').click();
+            await page.getByTestId('testCardsPaymentButton').click();
+        } else {
+            await page.getByTestId('nav-item-mobile_money').click();
+            await page.getByTestId('mobileMoneyConfirmButton').click();
+
+            /*
+             * Test mode settles the payment by itself after a few seconds and sends the donor back,
+             * which can happen before or while the "I've completed the payment" button is clicked. So
+             * the click races the return, and a click cut short by it falls back to waiting for it.
+             */
+            const clicked = page.getByTestId('mobile_money_complete').click({timeout: 30_000});
+            await Promise.race([returned, clicked.catch(() => returned)]);
+        }
+
+        await returned;
+    });
 }
 
 /**
@@ -206,16 +210,18 @@ export function newDonor(): Donor {
  * so nothing is waited for then.
  */
 export async function choosePaystackOnLegacyForm(page: Page, donor: Donor): Promise<void> {
-    const gateway = page.locator(`#give-gateway-option-${PAYSTACK}`);
-    const selected = await page.locator(`input[name="payment-mode"][value="${PAYSTACK}"]`).isChecked();
-    if (!selected && (await gateway.isVisible())) {
-        const reloaded = page.waitForResponse((response) => response.url().includes(`payment-mode=${PAYSTACK}`));
-        await gateway.click();
-        await reloaded;
-    }
-    await expect(page.locator('input[name="give-gateway"]')).toHaveValue(PAYSTACK);
+    return test.step('Choose Paystack and fill in the donor details', async () => {
+        const gateway = page.locator(`#give-gateway-option-${PAYSTACK}`);
+        const selected = await page.locator(`input[name="payment-mode"][value="${PAYSTACK}"]`).isChecked();
+        if (!selected && (await gateway.isVisible())) {
+            const reloaded = page.waitForResponse((response) => response.url().includes(`payment-mode=${PAYSTACK}`));
+            await gateway.click();
+            await reloaded;
+        }
+        await expect(page.locator('input[name="give-gateway"]')).toHaveValue(PAYSTACK);
 
-    await fillLegacyDonorDetails(page, donor);
+        await fillLegacyDonorDetails(page, donor);
+    });
 }
 
 export type DonationRecord = {id: number; status: string; gatewayId: string; currency: string; subscriptionId: number};
